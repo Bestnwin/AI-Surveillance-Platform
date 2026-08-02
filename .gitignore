@@ -1,0 +1,13 @@
+venv/
+__pycache__/
+*.pyc
+.env
+uploads/
+*.db
+
+yolo11n.pt
+
+.idea/
+.vscode/
+
+.pytest_cache/
