@@ -1,10 +1,13 @@
 from sqlalchemy import Column, Integer, Float, String
 from app.database.database import Base
 
+
 class Track(Base):
     __tablename__ = "tracks"
 
     id = Column(Integer, primary_key=True, index=True)
+
+    track_id = Column(Integer, nullable=False)
 
     frame_number = Column(Integer, nullable=False)
 
