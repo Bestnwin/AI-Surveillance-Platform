@@ -1,10 +1,13 @@
 from app.database.database import Base, engine
 
-# Import all models
+
+from app.models.track import Track
+from app.models.crowd import CrowdDensity
+from app.services.crowd_service import calculate_density
+
 import app.models.camera
 import app.models.video
 import app.models.entity
-import app.models.track
 
 Base.metadata.create_all(bind=engine)
 

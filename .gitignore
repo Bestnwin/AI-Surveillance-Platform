@@ -11,3 +11,11 @@ yolo11n.pt
 .vscode/
 
 .pytest_cache/
+
+venv/
+__pycache__/
+*.pyc
+.env
+node_modules/
+dist/
+storage/videos/

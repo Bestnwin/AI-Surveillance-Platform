@@ -5,48 +5,37 @@ from app.database.session import get_session
 from app.models.track import Track
 
 
-def generate_heatmap(frame_number):
+def generate_heatmap(frame_number, width=1280, height=720):
 
     db = get_session()
 
     tracks = (
         db.query(Track)
-        .filter(
-            Track.frame_number == frame_number,
-            Track.object_type == "person"
-        )
+        .filter(Track.frame_number == frame_number)
         .all()
     )
 
+    heatmap = np.zeros((height, width), dtype=np.float32)
 
-    heatmap = np.zeros((1080,1920), dtype=np.float32)
+    for track in tracks:
 
+        x = int((track.x1 + track.x2) / 2)
+        y = int((track.y1 + track.y2) / 2)
 
-    for person in tracks:
-
-        center_x = int(
-            (person.x1 + person.x2) / 2
-        )
-
-        center_y = int(
-            (person.y1 + person.y2) / 2
-        )
-
-
-        if center_x < 1920 and center_y < 1080:
-
-            heatmap[
-                center_y,
-                center_x
-            ] += 1
-
+        if 0 <= x < width and 0 <= y < height:
+            cv2.circle(
+                heatmap,
+                (x, y),
+                35,
+                1,
+                -1
+            )
 
     heatmap = cv2.GaussianBlur(
         heatmap,
-        (51,51),
+        (61, 61),
         0
     )
-
 
     heatmap = cv2.normalize(
         heatmap,
@@ -56,22 +45,20 @@ def generate_heatmap(frame_number):
         cv2.NORM_MINMAX
     )
 
+    heatmap = heatmap.astype(np.uint8)
 
-    heatmap = np.uint8(heatmap)
-
-
-    heatmap = cv2.applyColorMap(
+    colored = cv2.applyColorMap(
         heatmap,
         cv2.COLORMAP_JET
     )
 
+    output = f"storage/heatmap/frame_{frame_number}.png"
 
-    cv2.imwrite(
-        f"storage/heatmap_{frame_number}.jpg",
-        heatmap
-    )
+    saved = cv2.imwrite(output, colored)
 
+    print("Saving to:", output)
+    print("Saved:", saved)
 
     db.close()
 
-    return f"heatmap_{frame_number}.jpg"
+    return output

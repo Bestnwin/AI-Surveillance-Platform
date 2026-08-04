@@ -3,19 +3,23 @@ from ultralytics import YOLO
 
 from app.trackers.centroid_tracker import CentroidTracker
 from app.database.session import get_session
+
 from app.models.track import Track
-from app.models.crowd import CrowdAnalysis
+from app.models.crowd import CrowdDensity
+
 from app.services.risk_service import calculate_risk
+from app.services.heatmap_service import generate_heatmap
 
 
-# Load YOLO model once
+# Load YOLO model
 model = YOLO("yolo11n.pt")
 
-# Create tracker once
+# Initialize tracker
 tracker = CentroidTracker()
 
 
 def process_video(video_path):
+
     db = get_session()
 
     cap = cv2.VideoCapture(video_path)
@@ -23,6 +27,7 @@ def process_video(video_path):
     frame_count = 0
 
     while True:
+
         success, frame = cap.read()
 
         if not success:
@@ -36,13 +41,14 @@ def process_video(video_path):
 
         results = model(frame)
 
-        # Store detections of current frame
         detections = []
-
-        # Store additional information for DB
         detection_data = []
 
+        # -----------------------------
+        # YOLO Detection
+        # -----------------------------
         for result in results:
+
             for box in result.boxes:
 
                 cls = int(box.cls[0])
@@ -50,12 +56,7 @@ def process_video(video_path):
 
                 x1, y1, x2, y2 = box.xyxy[0].tolist()
 
-                # Save bounding box for tracker
                 detections.append((x1, y1, x2, y2))
-
-                # Save metadata
-
-                
 
                 detection_data.append({
                     "object_type": model.names[cls],
@@ -66,67 +67,30 @@ def process_video(video_path):
                     "y2": y2
                 })
 
-        # Update tracker
+        # -----------------------------
+        # Tracking
+        # -----------------------------
         tracked_objects = tracker.update(detections)
-        
-        
-        # -------------------------
-        # Crowd Analysis
-        # -------------------------
+
+        print(f"\n========== Frame {frame_count} ==========")
 
         person_count = 0
 
-        for obj in detection_data:
-            if obj["object_type"] == "person":
-                person_count += 1
-
-
-        # Simple density calculation
-        density_score = person_count / 50
-
-
-        if density_score < 0.3:
-            risk_level = "LOW"
-
-        elif density_score < 0.7:
-            risk_level = "MEDIUM"
-
-        else:
-            risk_level = "HIGH"
-
-
-
-        crowd_record = CrowdAnalysis(
-            frame_number=frame_count,
-            person_count=person_count,
-            density_score=density_score,
-            risk_level=risk_level
-        )
-
-        db.add(crowd_record)
-
-        risk = calculate_risk(frame_count)
-
-        print(
-            f"STAMPede Risk: {risk}"
-        )
-
-
-
-        print(
-            f"People detected in frame {frame_count}: {len(tracked_objects)}"
-        )
-
-        print(f"\nFrame {frame_count}")
-
-        # Save detections into database
+        # -----------------------------
+        # Save Tracks
+        # -----------------------------
         for i, (track_id, centroid) in enumerate(tracked_objects.items()):
+
+            if i >= len(detection_data):
+                break
 
             data = detection_data[i]
 
+            if data["object_type"] == "person":
+                person_count += 1
 
-            detection = Track(
-                track_id=track_id,   # <-- ADD THIS LINE
+            track = Track(
+                track_id=track_id,
                 frame_number=frame_count,
                 object_type=data["object_type"],
                 confidence=data["confidence"],
@@ -136,16 +100,65 @@ def process_video(video_path):
                 y2=data["y2"]
             )
 
-
-
-            db.add(detection)
+            db.add(track)
 
             print(
-                f"Track ID {track_id} | "
+                f"Track {track_id} | "
                 f"{data['object_type']} | "
-                f"Confidence: {data['confidence']:.2f}"
+                f"{data['confidence']:.2f}"
             )
 
-    db.commit()
-    db.close()
+        # Save tracks first
+        db.commit()
+
+        # -----------------------------
+        # Crowd Density
+        # -----------------------------
+        density_score = min(person_count / 20.0, 1.0)
+
+        if density_score < 0.30:
+            zone = "SAFE"
+
+        elif density_score < 0.70:
+            zone = "CROWDED"
+
+        else:
+            zone = "DANGER"
+
+        crowd = CrowdDensity(
+            frame_number=frame_count,
+            person_count=person_count,
+            density_score=density_score,
+            zone=zone
+        )
+
+        db.add(crowd)
+        db.commit()
+
+        print("--------------------------------")
+        print("People:", person_count)
+        print("Density:", density_score)
+        print("Zone:", zone)
+        print("--------------------------------")
+
+        # -----------------------------
+        # Risk Analysis
+        # -----------------------------
+        risk = calculate_risk(frame_count)
+
+        print("Risk:", risk)
+
+        # -----------------------------
+        # Heatmap Generation
+        # -----------------------------
+        try:
+            heatmap_path = generate_heatmap(frame_count)
+            print("Heatmap saved:", heatmap_path)
+
+        except Exception as e:
+            print("Heatmap Error:", e)
+
     cap.release()
+    db.close()
+
+    print("\nVideo Processing Finished.")
